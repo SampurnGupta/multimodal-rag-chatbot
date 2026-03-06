@@ -1,0 +1,2 @@
+# Python dependency used to run local Chroma server (e.g., `chroma run --path ./chroma_data`)
+chromadb>=0.5.0
