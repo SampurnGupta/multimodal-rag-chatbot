@@ -31,3 +31,6 @@ chroma_data/
 Thumbs.db
 .vscode/
 .idea/
+
+chroma_data
+__pycache__
