@@ -19,7 +19,7 @@ async function ingestText(text, sourceName = "unknown") {
 
     const embedding = await getEmbedding(chunk)
 
-    ids.push(`${sourceName}_${i}`)
+    ids.push(`${sourceName}_${Date.now()}_${i}`)
     embeddings.push(embedding)
     documents.push(chunk)
     metadatas.push({ source: sourceName })

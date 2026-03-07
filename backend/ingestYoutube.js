@@ -1,9 +1,11 @@
-const axios = require("axios")
+const { YoutubeTranscript } = require("youtube-transcript")
 const { ingestText } = require("./ingest")
 
 function extractVideoId(url) {
-  const match = url.match(/v=([^&]+)/)
-  return match ? match[1] : null
+  // Handles both https://youtu.be/ID and https://www.youtube.com/watch?v=ID
+  const watchMatch = url.match(/[?&]v=([^&#]+)/)
+  const shortMatch = url.match(/youtu\.be\/([^?&#]+)/)
+  return (watchMatch || shortMatch)?.[1] || null
 }
 
 async function ingestYoutube(url) {
@@ -11,35 +13,21 @@ async function ingestYoutube(url) {
   const videoId = extractVideoId(url)
 
   if (!videoId) {
-    throw new Error("Invalid YouTube URL")
+    throw new Error("Invalid YouTube URL — could not extract video ID")
   }
 
-  const transcriptUrl =
-    `https://youtubetranscript.p.rapidapi.com/?id=${videoId}`
+  // FIX BUG 7: Use youtube-transcript package (already installed) instead of broken RapidAPI URL
+  const transcriptItems = await YoutubeTranscript.fetchTranscript(videoId)
 
-  try {
-
-    const response = await axios.get(transcriptUrl)
-
-    const transcript = response.data
-
-    if (!transcript || transcript.length === 0) {
-      throw new Error("Transcript not available for this video")
-    }
-
-    let text = ""
-
-    transcript.forEach(item => {
-      text += item.text + " "
-    })
-
-    const chunks = await ingestText(text, url)
-
-    return chunks
-
-  } catch (err) {
+  if (!transcriptItems || transcriptItems.length === 0) {
     throw new Error("Transcript not available for this video")
   }
+
+  const text = transcriptItems.map(item => item.text).join(" ")
+
+  const chunks = await ingestText(text, url)
+
+  return chunks
 
 }
 

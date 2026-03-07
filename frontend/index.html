@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html>
+
 <head>
   <meta charset="UTF-8" />
   <title>Multimodal RAG Chatbot</title>
@@ -64,6 +65,11 @@
         <h3 class="text-sm mb-2 text-cyan-400">Knowledge Base</h3>
 
         <ul id="sourceList" class="text-sm space-y-1"></ul>
+
+        <button onclick="clearKnowledgeBase()"
+          class="mt-3 w-full bg-red-900 hover:bg-red-700 text-red-300 text-xs p-2 rounded border border-red-800">
+          🗑 Clear Knowledge Base
+        </button>
       </div>
 
       <div class="mb-6">
@@ -79,17 +85,10 @@
       <div class="mb-6">
         <h3 class="text-sm mb-2 text-gray-400">INGEST TEXT</h3>
 
-        <textarea
-          id="textInput"
-          class="w-full bg-gray-900 p-2 rounded text-sm"
-          rows="4"
-          placeholder="Paste knowledge..."
-        ></textarea>
+        <textarea id="textInput" class="w-full bg-gray-900 p-2 rounded text-sm" rows="4"
+          placeholder="Paste knowledge..."></textarea>
 
-        <button
-          onclick="ingestText()"
-          class="mt-2 w-full bg-cyan-500 hover:bg-cyan-400 text-black p-2 rounded glow"
-        >
+        <button onclick="ingestText()" class="mt-2 w-full bg-cyan-500 hover:bg-cyan-400 text-black p-2 rounded glow">
           Add Knowledge
         </button>
       </div>
@@ -124,7 +123,7 @@
 
         <input id="ytInput" class="w-full bg-gray-900 p-2 rounded" placeholder="https://youtube.com/..." />
 
-        <button class="mt-2 w-full bg-red-500 p-2 rounded glow">Ingest YouTube Video</button>
+        <button onclick="ingestYoutube()" class="mt-2 w-full bg-red-500 p-2 rounded glow">Ingest YouTube Video</button>
       </div>
     </div>
 
@@ -140,10 +139,9 @@
         <form onsubmit="sendMessage(); return false;" class="flex gap-2">
           <input id="message" class="flex-1 bg-gray-900 p-3 rounded outline-none" placeholder="Ask anything..." />
 
-        <button id="sendBtn"
-            class="bg-cyan-500 px-6 rounded glow text-black">
+          <button id="sendBtn" class="bg-cyan-500 px-6 rounded glow text-black">
             Send
-        </button>
+          </button>
         </form>
       </div>
     </div>
@@ -185,57 +183,67 @@ ${text}
 
       try {
 
-      addMessage(message, "user")
+        addMessage(message, "user")
 
-      input.value = ""
+        input.value = ""
 
-      const botDiv = document.createElement("div")
-      botDiv.className = "text-left"
-      botDiv.innerHTML = `<span class="inline-block px-4 py-2 rounded bot"></span>`
+        const botDiv = document.createElement("div")
+        botDiv.className = "text-left"
+        botDiv.innerHTML = `<span class="inline-block px-4 py-2 rounded bot"></span>`
 
-      chat.appendChild(botDiv)
-      scrollChat()
+        chat.appendChild(botDiv)
+        scrollChat()
 
-      const span = botDiv.querySelector("span")
+        const span = botDiv.querySelector("span")
 
-      showTyping()
+        showTyping()
 
-      const res = await fetch("http://localhost:3000/chat-stream", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ message }),
-      })
-
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let hasStartedStreaming = false
-
-      while (true) {
-        const { value, done } = await reader.read()
-
-        if (done) break
-
-        if (!hasStartedStreaming) {
-          removeTyping()
-          hasStartedStreaming = true
-        }
-
-        const chunk = decoder.decode(value)
-
-        chunk.split("\n\n").forEach((line) => {
-          if (line.startsWith("data: ")) {
-            const token = line.replace("data: ", "")
-
-            if (token !== "[DONE]") {
-              span.textContent += token
-              scrollChat()
-            }
-          }
+        const res = await fetch("http://localhost:3000/chat-stream", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ message }),
         })
-      }
-      scrollChat()
+
+        const reader = res.body.getReader()
+        const decoder = new TextDecoder()
+        let hasStartedStreaming = false
+
+        while (true) {
+          const { value, done } = await reader.read()
+
+          if (done) break
+
+          if (!hasStartedStreaming) {
+            removeTyping()
+            hasStartedStreaming = true
+          }
+
+          const chunk = decoder.decode(value)
+
+          chunk.split("\n\n").forEach((block) => {
+            const lines = block.split("\n")
+            const eventLine = lines.find(l => l.startsWith("event: "))
+            const dataLine = lines.find(l => l.startsWith("data: "))
+
+            if (eventLine && eventLine.includes("error")) {
+              const errMsg = dataLine ? dataLine.replace("data: ", "") : "An error occurred"
+              span.textContent = "⚠️ Error: " + errMsg
+              scrollChat()
+              return
+            }
+
+            if (dataLine) {
+              const token = dataLine.replace("data: ", "")
+              if (token !== "[DONE]") {
+                span.textContent += token
+                scrollChat()
+              }
+            }
+          })
+        }
+        scrollChat()
       } finally {
         btn.innerText = "Send"
         btn.disabled = false
@@ -244,37 +252,54 @@ ${text}
 
     async function ingestText() {
       const text = document.getElementById("textInput").value
+      if (!text.trim()) { alert("Please enter some text first."); return }
 
       const res = await fetch("http://localhost:3000/ingest", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          text,
-          sourceName: "manual",
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, sourceName: "manual" }),
       })
 
       const data = await res.json()
 
+      if (data.error) { alert("Error: " + data.error); return }
+      document.getElementById("textInput").value = ""
       alert("Stored " + data.chunksStored + " chunks")
     }
 
     async function ingestUrl() {
       const url = document.getElementById("urlInput").value
+      if (!url.trim()) { alert("Please enter a URL first."); return }
 
       const res = await fetch("http://localhost:3000/ingest-url", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url }),
       })
 
       const data = await res.json()
 
+      if (data.error) { alert("Error: " + data.error); return }
+      document.getElementById("urlInput").value = ""
       alert("Stored " + data.chunksStored + " chunks")
+    }
+
+    async function ingestYoutube() {
+      const url = document.getElementById("ytInput").value
+      if (!url.trim()) { alert("Please enter a YouTube URL first."); return }
+
+      const res = await fetch("http://localhost:3000/ingest-youtube", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      })
+
+      const data = await res.json()
+
+      if (data.error) { alert("Error: " + data.error); return }
+      document.getElementById("ytInput").value = ""
+      alert("Stored " + data.chunksStored + " chunks from YouTube transcript")
+      loadSources()
     }
 
     async function ingestImage() {
@@ -356,21 +381,27 @@ ${text}
     }
 
     async function loadSources() {
-      const res = await fetch("http://localhost:3000/sources")
+      try {
+        const res = await fetch("http://localhost:3000/sources")
+        const data = await res.json()
 
-      const data = await res.json()
+        const list = document.getElementById("sourceList")
+        list.innerHTML = ""
 
-      const list = document.getElementById("sourceList")
+        if (!data.sources || data.sources.length === 0) {
+          list.innerHTML = '<li class="text-gray-500 italic">No sources yet</li>'
+          return
+        }
 
-      list.innerHTML = ""
-
-      data.sources.forEach((src) => {
-        const li = document.createElement("li")
-
-        li.textContent = "• " + src
-
-        list.appendChild(li)
-      })
+        data.sources.forEach((src) => {
+          const li = document.createElement("li")
+          li.textContent = "• " + src
+          list.appendChild(li)
+        })
+      } catch (e) {
+        document.getElementById("sourceList").innerHTML =
+          '<li class="text-red-400 italic">Backend offline</li>'
+      }
     }
 
     loadSources()
@@ -401,4 +432,5 @@ ${text}
     }
   </script>
 </body>
+
 </html>

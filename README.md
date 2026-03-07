@@ -155,17 +155,25 @@ http://localhost:8000
 
 ---
 
-## 5. Install Ollama
+## 5. Install Ollama & start the embedding service
 
-Download:
+Download and install:
 
 https://ollama.com
 
-Pull embedding model:
+Pull the embedding model:
 
 ```
 ollama pull nomic-embed-text
 ```
+
+Start the Ollama server (required every session unless the Ollama tray app is running):
+
+```
+ollama serve
+```
+
+> **Note (Windows):** If you see the Ollama icon in your system tray, it is already running — you do not need to run `ollama serve` manually.
 
 ---
 
@@ -247,14 +255,8 @@ wikipedia_article
 
 # Future Improvements
 
-* YouTube transcript ingestion
+* Improved YouTube transcript ingestion
 * Semantic document clustering
 * Persistent user sessions
 * Vector database visualization
 * Deployment on cloud infrastructure
-
----
-
-# License
-
-MIT License
