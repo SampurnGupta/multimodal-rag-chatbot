@@ -8,6 +8,18 @@ async function ingestText(text, sourceName = "unknown") {
 
   const collection = await getCollection()
 
+  // Deduplication: remove all existing chunks for this source before re-ingesting
+  try {
+    const existing = await collection.get({ where: { source: sourceName } })
+    if (existing.ids.length > 0) {
+      await collection.delete({ ids: existing.ids })
+      console.log(`Removed ${existing.ids.length} existing chunks for source: ${sourceName}`)
+    }
+  } catch (err) {
+    // If no existing data, ChromaDB may throw — safe to ignore
+    console.warn("Deduplication check skipped:", err.message)
+  }
+
   const ids = []
   const embeddings = []
   const documents = []

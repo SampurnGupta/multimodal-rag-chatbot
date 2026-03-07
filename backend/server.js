@@ -5,10 +5,11 @@ const { ingestYoutube } = require("./ingestYoutube")
 const { ingestUrl } = require("./ingestUrl")
 const { ingestText } = require("./ingest")
 const { retrieveRelevantChunks } = require("./retrieve")
-const { getCollection } = require("./chroma") // FIX BUG 3: was never imported
+const { getCollection } = require("./chroma")
 
 const express = require("express")
 const cors = require("cors")
+const axios = require("axios")
 
 const app = express()
 
@@ -19,28 +20,43 @@ app.get("/", (req, res) => {
   res.send("Multimodal RAG backend running")
 })
 
-// NOTE: /chat removed — llm.js only exports streamAnswer (streaming).
-// Use /chat-stream from the frontend instead.
+// GET /health — check if Chroma and Ollama are reachable
+app.get("/health", async (req, res) => {
+  const status = { chroma: "ok", ollama: "ok" }
+
+  try {
+    await axios.get("http://localhost:8000/api/v1/heartbeat", { timeout: 2000 })
+  } catch {
+    status.chroma = "offline"
+  }
+
+  try {
+    await axios.get("http://localhost:11434", { timeout: 2000 })
+  } catch {
+    status.ollama = "offline"
+  }
+
+  const allOk = Object.values(status).every(v => v === "ok")
+  res.status(allOk ? 200 : 503).json(status)
+})
 
 app.post("/chat-stream", async (req, res) => {
 
-  // FIX BUG 2: Set SSE headers FIRST, before any async work that can throw
+  // Set SSE headers FIRST, before any async work that can throw
   res.setHeader("Content-Type", "text/event-stream")
   res.setHeader("Cache-Control", "no-cache")
   res.setHeader("Connection", "keep-alive")
 
   try {
 
-    const question = req.body.message
+    const { message: question, history = [] } = req.body
 
-    // FIX BUG 6 (applied here too): guard empty message
     if (!question || question.trim() === "") {
       res.write("event: error\ndata: Message cannot be empty\n\n")
       res.end()
       return
     }
 
-    // FIX BUG 1: actually call retrieveRelevantChunks so `results` is defined
     const results = await retrieveRelevantChunks(question)
 
     let context = ""
@@ -50,13 +66,11 @@ app.post("/chat-stream", async (req, res) => {
       context = "No relevant documents were found in the knowledge base."
     }
 
-    // FIX BUG 5: streamAnswer takes (context, question, res) — not 4 args
-    await streamAnswer(context, question, res)
+    await streamAnswer(context, question, history, res)
 
   } catch (err) {
 
     console.error("chat-stream error:", err)
-    // Send error as an SSE event so the client can handle it gracefully
     res.write(`event: error\ndata: ${err.message || "Something went wrong"}\n\n`)
     res.end()
 
@@ -82,7 +96,7 @@ app.post("/ingest", async (req, res) => {
 
   } catch (error) {
     console.error(error)
-    res.status(500).json({ error: "Ingestion failed" })
+    res.status(500).json({ error: error.message || "Ingestion failed" })
   }
 })
 
@@ -121,7 +135,6 @@ app.post("/ingest-youtube", async (req, res) => {
 
     const { url } = req.body
 
-    // FIX BUG 6: validate URL before calling ingestYoutube
     if (!url || url.trim() === "") {
       return res.status(400).json({ error: "YouTube URL cannot be empty" })
     }
@@ -158,7 +171,6 @@ app.delete("/clear", async (req, res) => {
   }
 })
 
-// FIX BUG 3: getCollection is now properly imported above
 app.get("/sources", async (req, res) => {
 
   try {

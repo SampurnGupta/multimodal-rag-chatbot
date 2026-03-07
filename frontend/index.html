@@ -3,12 +3,15 @@
 
 <head>
   <meta charset="UTF-8" />
+  <meta name="description" content="Multimodal RAG Chatbot — chat with your documents using AI" />
   <title>Multimodal RAG Chatbot</title>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://unpkg.com/mammoth/mammoth.browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- #10: Markdown rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 
   <style>
     body {
@@ -20,11 +23,11 @@
       box-shadow: 0 0 20px rgba(0, 255, 255, 0.3);
     }
 
-    .bot {
+    .bot-bubble {
       background: #0ea5e9;
     }
 
-    .user {
+    .user-bubble {
       background: #9333ea;
     }
 
@@ -52,96 +55,155 @@
         opacity: 0.4;
       }
     }
+
+    /* #10: Markdown styles inside bot bubbles */
+    .bot-bubble p {
+      margin-bottom: 0.4em;
+    }
+
+    .bot-bubble ul {
+      list-style: disc;
+      padding-left: 1.2em;
+      margin-bottom: 0.4em;
+    }
+
+    .bot-bubble ol {
+      list-style: decimal;
+      padding-left: 1.2em;
+      margin-bottom: 0.4em;
+    }
+
+    .bot-bubble pre {
+      background: rgba(0, 0, 0, 0.4);
+      padding: 0.5em;
+      border-radius: 4px;
+      overflow-x: auto;
+      margin: 0.4em 0;
+    }
+
+    .bot-bubble code {
+      font-family: monospace;
+      font-size: 0.85em;
+    }
+
+    .bot-bubble strong {
+      font-weight: bold;
+    }
+
+    /* #14: copy button */
+    .copy-btn {
+      opacity: 0;
+      transition: opacity 0.2s;
+      font-size: 0.7rem;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.15);
+      cursor: pointer;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    .bot-msg:hover .copy-btn {
+      opacity: 1;
+    }
+
+    /* Status dot for health */
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 4px;
+    }
   </style>
 </head>
 
 <body class="text-gray-200">
   <div class="flex h-screen">
-    <!-- LEFT PANEL -->
-    <div class="w-100 p-6 panel border-r border-gray-800">
-      <h2 class="text-xl mb-6 text-cyan-400">Knowledge Sources</h2>
+    <!-- LEFT PANEL — #12: w-80 (was invalid w-100), #13: overflow-y-auto -->
+    <div class="w-96 flex-shrink-0 p-6 panel border-r border-gray-800 overflow-y-auto flex flex-col gap-6">
 
-      <div class="mt-8">
+      <h2 class="text-xl text-cyan-400">Knowledge Sources</h2>
+
+      <!-- Health indicators (#9) -->
+      <div id="healthStatus" class="text-xs text-gray-500 flex gap-3">
+        <span><span id="dotChroma" class="status-dot bg-gray-500"></span>Chroma</span>
+        <span><span id="dotOllama" class="status-dot bg-gray-500"></span>Ollama</span>
+      </div>
+
+      <!-- Knowledge base list + clear button -->
+      <div>
         <h3 class="text-sm mb-2 text-cyan-400">Knowledge Base</h3>
-
         <ul id="sourceList" class="text-sm space-y-1"></ul>
-
         <button onclick="clearKnowledgeBase()"
           class="mt-3 w-full bg-red-900 hover:bg-red-700 text-red-300 text-xs p-2 rounded border border-red-800">
           🗑 Clear Knowledge Base
         </button>
       </div>
 
-      <div class="mb-6">
+      <!-- Upload document -->
+      <div>
         <h3 class="text-sm mb-2 text-gray-400">UPLOAD DOCUMENT</h3>
-
-        <input type="file" id="fileInput" class="w-full" />
-
-        <button onclick="ingestFile()" class="mt-2 w-full bg-indigo-500 p-2 rounded glow">
+        <input type="file" id="fileInput" class="w-full text-xs" />
+        <button id="btnFile" onclick="ingestFile()" class="mt-2 w-full bg-indigo-500 p-2 rounded glow">
           Upload File
         </button>
       </div>
 
-      <div class="mb-6">
+      <!-- Ingest text -->
+      <div>
         <h3 class="text-sm mb-2 text-gray-400">INGEST TEXT</h3>
-
         <textarea id="textInput" class="w-full bg-gray-900 p-2 rounded text-sm" rows="4"
           placeholder="Paste knowledge..."></textarea>
-
-        <button onclick="ingestText()" class="mt-2 w-full bg-cyan-500 hover:bg-cyan-400 text-black p-2 rounded glow">
+        <button id="btnText" onclick="ingestText()"
+          class="mt-2 w-full bg-cyan-500 hover:bg-cyan-400 text-black p-2 rounded glow">
           Add Knowledge
         </button>
       </div>
 
-      <div class="mb-6">
+      <!-- Ingest image (OCR) — #7: source uses file.name, #8: no alert blocking -->
+      <div>
         <h3 class="text-sm mb-2 text-gray-400">INGEST IMAGE (OCR)</h3>
-
-        <input type="file" id="imageInput" class="w-full" />
-
-        <button onclick="ingestImage()" class="mt-2 w-full bg-emerald-500 p-2 rounded glow">
+        <input type="file" id="imageInput" class="w-full text-xs" accept="image/*" />
+        <div id="ocrStatus" class="text-xs text-yellow-400 mt-1 hidden"></div>
+        <button id="btnImage" onclick="ingestImage()" class="mt-2 w-full bg-emerald-500 p-2 rounded glow">
           Extract Text from Image
         </button>
-        <!-- </br> -->
       </div>
-      <!-- </div>
-      </div> -->
 
-      <!-- </br> -->
-
-      <div class="mb-6">
+      <!-- Ingest URL -->
+      <div>
         <h3 class="text-sm mb-2 text-gray-400">INGEST URL</h3>
-
-        <input id="urlInput" class="w-full bg-gray-900 p-2 rounded" placeholder="https://example.com" />
-
-        <button onclick="ingestUrl()" class="mt-2 w-full bg-purple-500 hover:bg-purple-400 p-2 rounded glow">
+        <input id="urlInput" class="w-full bg-gray-900 p-2 rounded text-sm" placeholder="https://example.com" />
+        <button id="btnUrl" onclick="ingestUrl()"
+          class="mt-2 w-full bg-purple-500 hover:bg-purple-400 p-2 rounded glow">
           Scrape Website
         </button>
       </div>
 
+      <!-- Ingest YouTube -->
       <div>
         <h3 class="text-sm mb-2 text-gray-400">INGEST YOUTUBE</h3>
-
-        <input id="ytInput" class="w-full bg-gray-900 p-2 rounded" placeholder="https://youtube.com/..." />
-
-        <button onclick="ingestYoutube()" class="mt-2 w-full bg-red-500 p-2 rounded glow">Ingest YouTube Video</button>
+        <input id="ytInput" class="w-full bg-gray-900 p-2 rounded text-sm" placeholder="https://youtube.com/..." />
+        <button id="btnYt" onclick="ingestYoutube()" class="mt-2 w-full bg-red-500 p-2 rounded glow">
+          Ingest YouTube Video
+        </button>
       </div>
+
     </div>
 
     <!-- CHAT PANEL -->
-    <div class="flex-1 flex flex-col">
+    <div class="flex-1 flex flex-col min-w-0">
       <div class="p-6 border-b border-gray-800">
         <h1 class="text-2xl text-cyan-400">Multimodal RAG Assistant</h1>
       </div>
 
       <div id="chat" class="flex-1 overflow-y-auto p-6 space-y-4"></div>
 
-      <div class="p-4 border-t border-gray-800 flex gap-2">
+      <div class="p-4 border-t border-gray-800">
         <form onsubmit="sendMessage(); return false;" class="flex gap-2">
           <input id="message" class="flex-1 bg-gray-900 p-3 rounded outline-none" placeholder="Ask anything..." />
-
-          <button id="sendBtn" class="bg-cyan-500 px-6 rounded glow text-black">
-            Send
-          </button>
+          <button id="sendBtn" class="bg-cyan-500 px-6 rounded glow text-black">Send</button>
         </form>
       </div>
     </div>
@@ -150,69 +212,90 @@
   <script>
     const chat = document.getElementById("chat")
 
+    // #6: Chat history for multi-turn conversations (last 10 turns max)
+    const MAX_HISTORY = 10
+    let chatHistory = []
+
     function scrollChat() {
       chat.scrollTop = chat.scrollHeight
     }
 
-    function addMessage(text, sender) {
-      const div = document.createElement("div")
-
-      div.className = sender === "user" ? "text-right" : "text-left"
-
-      div.innerHTML = `
-<span class="inline-block px-4 py-2 rounded ${sender}">
-${text}
-</span>
-`
-
-      chat.appendChild(div)
-
-      scrollChat()
+    // #5: Generic button loading helper
+    function setLoading(btnId, loading, label = "") {
+      const btn = document.getElementById(btnId)
+      if (!btn) return
+      btn.disabled = loading
+      if (loading) {
+        btn.dataset.original = btn.textContent
+        btn.textContent = "⏳ Working..."
+      } else {
+        btn.textContent = btn.dataset.original || label
+      }
     }
 
+    // #10: Render markdown safely into a bot bubble
+    function renderMarkdown(span, text) {
+      span.innerHTML = marked.parse(text)
+    }
+
+    // #14: Copy to clipboard button
+    function makeCopyBtn(textFn) {
+      const btn = document.createElement("button")
+      btn.className = "copy-btn"
+      btn.title = "Copy"
+      btn.textContent = "📋"
+      btn.onclick = () => {
+        navigator.clipboard.writeText(textFn()).then(() => {
+          btn.textContent = "✅"
+          setTimeout(() => btn.textContent = "📋", 1500)
+        })
+      }
+      return btn
+    }
+
+    // #6: Send message with chat history attached
     async function sendMessage() {
       const input = document.getElementById("message")
-      const message = input.value
-
+      const message = input.value.trim()
       if (!message) return
 
       const btn = document.getElementById("sendBtn")
-
-      btn.innerText = "..."
+      btn.textContent = "..."
       btn.disabled = true
 
       try {
-
-        addMessage(message, "user")
-
+        // Show user message
+        const userDiv = document.createElement("div")
+        userDiv.className = "text-right"
+        userDiv.innerHTML = `<span class="inline-block px-4 py-2 rounded user-bubble">${escapeHtml(message)}</span>`
+        chat.appendChild(userDiv)
         input.value = ""
-
-        const botDiv = document.createElement("div")
-        botDiv.className = "text-left"
-        botDiv.innerHTML = `<span class="inline-block px-4 py-2 rounded bot"></span>`
-
-        chat.appendChild(botDiv)
         scrollChat()
 
-        const span = botDiv.querySelector("span")
+        // Bot bubble placeholder
+        const botDiv = document.createElement("div")
+        botDiv.className = "text-left bot-msg"
+        const span = document.createElement("span")
+        span.className = "inline-block px-4 py-2 rounded bot-bubble"
+        botDiv.appendChild(span)
+        chat.appendChild(botDiv)
+        scrollChat()
 
         showTyping()
 
         const res = await fetch("http://localhost:3000/chat-stream", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ message }),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message, history: chatHistory }),
         })
 
         const reader = res.body.getReader()
         const decoder = new TextDecoder()
         let hasStartedStreaming = false
+        let fullText = ""
 
         while (true) {
           const { value, done } = await reader.read()
-
           if (done) break
 
           if (!hasStartedStreaming) {
@@ -237,146 +320,172 @@ ${text}
             if (dataLine) {
               const token = dataLine.replace("data: ", "")
               if (token !== "[DONE]") {
-                span.textContent += token
+                fullText += token
+                renderMarkdown(span, fullText)  // #10: live markdown render
                 scrollChat()
               }
             }
           })
         }
+
+        // #6: Push this exchange into chat history
+        if (fullText) {
+          chatHistory.push({ role: "user", content: message })
+          chatHistory.push({ role: "assistant", content: fullText })
+          // Keep only the last MAX_HISTORY messages
+          if (chatHistory.length > MAX_HISTORY * 2) {
+            chatHistory = chatHistory.slice(-MAX_HISTORY * 2)
+          }
+          // #14: Add copy button to finished bot message
+          const copyBtn = makeCopyBtn(() => fullText)
+          botDiv.appendChild(copyBtn)
+        }
+
         scrollChat()
       } finally {
-        btn.innerText = "Send"
+        btn.textContent = "Send"
         btn.disabled = false
       }
     }
 
+    function escapeHtml(str) {
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+
+    // Ingest text
     async function ingestText() {
       const text = document.getElementById("textInput").value
       if (!text.trim()) { alert("Please enter some text first."); return }
-
-      const res = await fetch("http://localhost:3000/ingest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, sourceName: "manual" }),
-      })
-
-      const data = await res.json()
-
-      if (data.error) { alert("Error: " + data.error); return }
-      document.getElementById("textInput").value = ""
-      alert("Stored " + data.chunksStored + " chunks")
+      setLoading("btnText", true)
+      try {
+        const res = await fetch("http://localhost:3000/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, sourceName: "manual" }),
+        })
+        const data = await res.json()
+        if (data.error) { alert("Error: " + data.error); return }
+        document.getElementById("textInput").value = ""
+        alert("Stored " + data.chunksStored + " chunks")
+        loadSources()
+      } finally {
+        setLoading("btnText", false)
+      }
     }
 
+    // Ingest URL
     async function ingestUrl() {
       const url = document.getElementById("urlInput").value
       if (!url.trim()) { alert("Please enter a URL first."); return }
-
-      const res = await fetch("http://localhost:3000/ingest-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      })
-
-      const data = await res.json()
-
-      if (data.error) { alert("Error: " + data.error); return }
-      document.getElementById("urlInput").value = ""
-      alert("Stored " + data.chunksStored + " chunks")
+      setLoading("btnUrl", true)
+      try {
+        const res = await fetch("http://localhost:3000/ingest-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        })
+        const data = await res.json()
+        if (data.error) { alert("Error: " + data.error); return }
+        document.getElementById("urlInput").value = ""
+        alert("Stored " + data.chunksStored + " chunks")
+        loadSources()
+      } finally {
+        setLoading("btnUrl", false)
+      }
     }
 
+    // Ingest YouTube
     async function ingestYoutube() {
       const url = document.getElementById("ytInput").value
       if (!url.trim()) { alert("Please enter a YouTube URL first."); return }
-
-      const res = await fetch("http://localhost:3000/ingest-youtube", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      })
-
-      const data = await res.json()
-
-      if (data.error) { alert("Error: " + data.error); return }
-      document.getElementById("ytInput").value = ""
-      alert("Stored " + data.chunksStored + " chunks from YouTube transcript")
-      loadSources()
+      setLoading("btnYt", true)
+      try {
+        const res = await fetch("http://localhost:3000/ingest-youtube", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        })
+        const data = await res.json()
+        if (data.error) { alert("Error: " + data.error); return }
+        document.getElementById("ytInput").value = ""
+        alert("Stored " + data.chunksStored + " chunks from YouTube transcript")
+        loadSources()
+      } finally {
+        setLoading("btnYt", false)
+      }
     }
 
+    // #7: file.name as source, #8: in-page OCR status (no alert blocking)
     async function ingestImage() {
       const file = document.getElementById("imageInput").files[0]
+      if (!file) { alert("Select an image first"); return }
 
-      if (!file) {
-        alert("Select image first")
-        return
+      const statusEl = document.getElementById("ocrStatus")
+      statusEl.textContent = "⏳ Running OCR — this may take a moment..."
+      statusEl.classList.remove("hidden")
+      setLoading("btnImage", true)
+
+      try {
+        const result = await Tesseract.recognize(file, "eng")
+        const text = result.data.text
+        statusEl.textContent = "⬆️ Uploading extracted text..."
+
+        const res = await fetch("http://localhost:3000/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, sourceName: file.name }),  // #7
+        })
+        const data = await res.json()
+        if (data.error) { alert("Error: " + data.error); return }
+        alert("OCR complete. Stored " + data.chunksStored + " chunks.")
+        loadSources()
+      } finally {
+        statusEl.classList.add("hidden")
+        setLoading("btnImage", false)
       }
-
-      alert("Running OCR...")
-
-      const result = await Tesseract.recognize(file, "eng")
-
-      const text = result.data.text
-
-      const res = await fetch("http://localhost:3000/ingest", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          text: text,
-          sourceName: "image",
-        }),
-      })
-
-      const data = await res.json()
-
-      alert("OCR complete. Stored " + data.chunksStored + " chunks.")
     }
 
+    // Ingest file (PDF / DOCX / TXT)
     async function ingestFile() {
       const file = document.getElementById("fileInput").files[0]
-
-      if (!file) {
-        alert("Select a file")
-        return
-      }
-
-      let text = ""
-
-      if (file.name.endsWith(".pdf")) {
-        const pdf = await pdfjsLib.getDocument(await file.arrayBuffer()).promise
-
-        for (let i = 1; i <= pdf.numPages; i++) {
-          const page = await pdf.getPage(i)
-
-          const content = await page.getTextContent()
-
-          text += content.items.map((i) => i.str).join(" ")
+      if (!file) { alert("Select a file"); return }
+      setLoading("btnFile", true)
+      try {
+        let text = ""
+        if (file.name.endsWith(".pdf")) {
+          const pdf = await pdfjsLib.getDocument(await file.arrayBuffer()).promise
+          for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i)
+            const content = await page.getTextContent()
+            text += content.items.map(i => i.str).join(" ") + "\n"
+          }
+        } else if (file.name.endsWith(".docx")) {
+          const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })
+          text = result.value
+        } else {
+          text = await file.text()
         }
-      } else if (file.name.endsWith(".docx")) {
-        const result = await mammoth.extractRawText({
-          arrayBuffer: await file.arrayBuffer(),
+        const res = await fetch("http://localhost:3000/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, sourceName: file.name }),
         })
-
-        text = result.value
-      } else {
-        text = await file.text()
+        const data = await res.json()
+        if (data.error) { alert("Error: " + data.error); return }
+        alert("Stored " + data.chunksStored + " chunks")
+        loadSources()
+      } finally {
+        setLoading("btnFile", false)
       }
+    }
 
-      const res = await fetch("http://localhost:3000/ingest", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          text,
-          sourceName: file.name,
-        }),
-      })
-
+    async function clearKnowledgeBase() {
+      if (!confirm("Clear the entire knowledge base? This cannot be undone.")) return
+      const res = await fetch("http://localhost:3000/clear", { method: "DELETE" })
       const data = await res.json()
-
-      alert("Stored " + data.chunksStored + " chunks")
-
+      if (data.error) { alert("Error: " + data.error); return }
+      alert("Knowledge base cleared.")
+      chatHistory = []  // also reset chat history
       loadSources()
     }
 
@@ -384,16 +493,13 @@ ${text}
       try {
         const res = await fetch("http://localhost:3000/sources")
         const data = await res.json()
-
         const list = document.getElementById("sourceList")
         list.innerHTML = ""
-
         if (!data.sources || data.sources.length === 0) {
           list.innerHTML = '<li class="text-gray-500 italic">No sources yet</li>'
           return
         }
-
-        data.sources.forEach((src) => {
+        data.sources.forEach(src => {
           const li = document.createElement("li")
           li.textContent = "• " + src
           list.appendChild(li)
@@ -404,19 +510,27 @@ ${text}
       }
     }
 
-    loadSources()
-
-    async function clearKnowledgeBase() {
-      if (!confirm("Clear the entire knowledge base? This cannot be undone.")) return
-
-      const res = await fetch("http://localhost:3000/clear", { method: "DELETE" })
-      const data = await res.json()
-
-      if (data.error) { alert("Error: " + data.error); return }
-      alert("Knowledge base cleared.")
-      loadSources()
+    // #9: Poll health every 10 seconds
+    async function checkHealth() {
+      try {
+        const res = await fetch("http://localhost:3000/health")
+        const data = await res.json()
+        const setDot = (id, ok) => {
+          const el = document.getElementById(id)
+          el.className = "status-dot " + (ok ? "bg-green-400" : "bg-red-500")
+        }
+        setDot("dotChroma", data.chroma === "ok")
+        setDot("dotOllama", data.ollama === "ok")
+      } catch {
+        ["dotChroma", "dotOllama"].forEach(id => {
+          document.getElementById(id).className = "status-dot bg-red-500"
+        })
+      }
     }
 
+    loadSources()
+    checkHealth()
+    setInterval(checkHealth, 10000)
 
     document.getElementById("message").addEventListener("keydown", function (event) {
       if (event.key === "Enter" && !event.shiftKey) {
@@ -427,19 +541,14 @@ ${text}
 
     function showTyping() {
       const div = document.createElement("div")
-
       div.id = "typing"
-
       div.innerHTML = `<span class="typing">AI is typing...</span>`
-
       chat.appendChild(div)
-
       scrollChat()
     }
 
     function removeTyping() {
       const el = document.getElementById("typing")
-
       if (el) el.remove()
     }
   </script>

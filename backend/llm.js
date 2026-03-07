@@ -5,22 +5,31 @@ const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY
 })
 
-async function streamAnswer(context, question, res) {
+/**
+ * @param {string} context - Retrieved RAG context
+ * @param {string} question - Current user question
+ * @param {Array<{role: string, content: string}>} history - Prior conversation turns
+ * @param {object} res - Express response object (SSE)
+ */
+async function streamAnswer(context, question, history = [], res) {
 
-  const prompt = `
+  const systemPrompt = `You are a helpful AI assistant.
 Answer the question using the provided context.
-If the context is insufficient, answer using general knowledge.
+If the context is insufficient, answer using your general knowledge.
 
 Context:
-${context}
+${context}`
 
-Question:
-${question}
-`
+  const messages = [
+    { role: "system", content: systemPrompt },
+    // Inject prior conversation turns for multi-turn memory
+    ...history,
+    { role: "user", content: question }
+  ]
 
   const stream = await groq.chat.completions.create({
     model: "llama-3.3-70b-versatile",
-    messages: [{ role: "user", content: prompt }],
+    messages,
     stream: true
   })
 
