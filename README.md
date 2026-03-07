@@ -12,6 +12,8 @@ Supports ingestion from:
 
 The system stores embeddings in a vector database and retrieves relevant chunks to generate context-aware responses.
 
+<img width="1917" height="970" alt="image" src="https://github.com/user-attachments/assets/f2c09dbd-a967-402b-8ced-522c1aa7dea0" />
+
 ---
 
 # Architecture
