@@ -406,6 +406,18 @@ ${text}
 
     loadSources()
 
+    async function clearKnowledgeBase() {
+      if (!confirm("Clear the entire knowledge base? This cannot be undone.")) return
+
+      const res = await fetch("http://localhost:3000/clear", { method: "DELETE" })
+      const data = await res.json()
+
+      if (data.error) { alert("Error: " + data.error); return }
+      alert("Knowledge base cleared.")
+      loadSources()
+    }
+
+
     document.getElementById("message").addEventListener("keydown", function (event) {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault()
